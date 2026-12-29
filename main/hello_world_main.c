@@ -5,6 +5,11 @@
 #include "esp_log.h"
 #include "led_strip.h"
 #include "driver/i2c_master.h"
+#include <string.h>
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_vendor.h"
+#include "esp_lcd_io_i2c.h"
 
 #define BUTTON_GPIO GPIO_NUM_5
 static const char *TAG = "btn";
@@ -38,6 +43,8 @@ static void set_led(bool on)
   }
 }
 
+static uint8_t fb[128 * 64 / 8];   // 1024 bytes, one bit per pixel
+
 void app_main(void)
 {
     gpio_config_t cfg = {
@@ -66,6 +73,30 @@ void app_main(void)
             ESP_LOGI(TAG, "found device at 0x%02X", addr);
         }
     }
+
+        esp_lcd_panel_io_handle_t io = NULL;
+    esp_lcd_panel_io_i2c_config_t io_cfg = {
+        .dev_addr = 0x3C,
+        .scl_speed_hz = 400000,
+        .control_phase_bytes = 1,
+        .dc_bit_offset = 6,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(bus, &io_cfg, &io));
+
+    esp_lcd_panel_handle_t panel = NULL;
+    esp_lcd_panel_dev_config_t panel_cfg = {
+        .bits_per_pixel = 1,
+        .reset_gpio_num = -1,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1306(io, &panel_cfg, &panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
+
+    memset(fb, 0xFF, sizeof(fb));
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 0, 0, 128, 64, fb));
 
   int last = 1;
   int count = 0;
