@@ -10,6 +10,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_io_i2c.h"
+#include "faces.h"
 
 #define BUTTON_GPIO GPIO_NUM_5
 static const char *TAG = "btn";
@@ -44,6 +45,35 @@ static void set_led(bool on)
 }
 
 static uint8_t fb[128 * 64 / 8];   // 1024 bytes, one bit per pixel
+
+static bool get_px(const uint8_t *img, int w, int x, int y)
+{
+    return img[(y / 8) * w + x] & (1 << (y % 8));
+}
+
+static void set_px(uint8_t *img, int w, int x, int y)
+{
+    img[(y / 8) * w + x] |= (1 << (y % 8));
+}
+
+static uint8_t big[64 * 64 / 8];   // 512 bytes
+
+static void scale2x(const uint8_t *src)    // 32x32 in, 64x64 out into big[]
+{
+    memset(big, 0, sizeof(big));
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++)
+            if (get_px(src, 32, x / 2, y / 2))
+                set_px(big, 64, x, y);
+}
+
+static const uint8_t *const faces[] = { face_happy, face_thirsty, face_sad };
+
+static void show_face(esp_lcd_panel_handle_t panel, const uint8_t *face)
+{
+    scale2x(face);
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 32, 0, 96, 64, big));
+}
 
 void app_main(void)
 {
@@ -93,22 +123,27 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1306(io, &panel_cfg, &panel));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, true, true));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 
-    memset(fb, 0xFF, sizeof(fb));
-    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 0, 0, 128, 64, fb));
-
+        memset(fb, 0x00, sizeof(fb));
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 0, 0, 128, 64, fb));              // clear
+    int face_idx = 0;
+    show_face(panel, faces[face_idx]);
+                                                                                       //
   int last = 1;
   int count = 0;
   bool led_on = false;
   while (1) {
       int level = gpio_get_level(BUTTON_GPIO);
       if (last == 1 && level == 0) {
-          led_on = !led_on;
-          set_led(led_on);
-          vTaskDelay(pdMS_TO_TICKS(50));
-          count++;
-          ESP_LOGI(TAG, "press #%d", count);
+        led_on = !led_on;
+        set_led(led_on);
+        face_idx = (face_idx + 1) % 3;
+        show_face(panel, faces[face_idx]);
+        vTaskDelay(pdMS_TO_TICKS(50));
+        count++;
+        ESP_LOGI(TAG, "press #%d face=%d", count, face_idx);
       }
       last = level;
       vTaskDelay(pdMS_TO_TICKS(10));
