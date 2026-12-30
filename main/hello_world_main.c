@@ -11,6 +11,7 @@
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_io_i2c.h"
 #include "faces.h"
+#include "esp_adc/adc_oneshot.h"
 
 #define BUTTON_GPIO GPIO_NUM_5
 static const char *TAG = "btn";
@@ -130,7 +131,24 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 0, 0, 128, 64, fb));              // clear
     int face_idx = 0;
     show_face(panel, faces[face_idx]);
-                                                                                       //
+            
+
+    adc_oneshot_unit_handle_t adc1;
+    adc_oneshot_unit_init_cfg_t adc_init = { .unit_id = ADC_UNIT_1 };
+    ESP_ERROR_CHECK(adc_oneshot_new_unit(&adc_init, &adc1));
+
+    adc_unit_t soil_unit;
+    adc_channel_t soil_chan;
+    ESP_ERROR_CHECK(adc_oneshot_io_to_channel(4, &soil_unit, &soil_chan));
+
+    adc_oneshot_chan_cfg_t adc_cfg = {
+        .bitwidth = ADC_BITWIDTH_DEFAULT,
+        .atten = ADC_ATTEN_DB_12,
+    };
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc1, soil_chan, &adc_cfg));
+    int ticks = 0;
+
+    //
   int last = 1;
   int count = 0;
   bool led_on = false;
@@ -146,6 +164,12 @@ void app_main(void)
         ESP_LOGI(TAG, "press #%d face=%d", count, face_idx);
       }
       last = level;
+      if (++ticks >= 100) {
+          ticks = 0;
+          int raw;
+          ESP_ERROR_CHECK(adc_oneshot_read(adc1, soil_chan, &raw));
+          ESP_LOGI("soil", "raw=%d", raw);
+      }
       vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
